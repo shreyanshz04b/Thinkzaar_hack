@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  SOLVER
+  ORG
+  ADMIN
+}
+
+enum ProblemStatus {
+  DRAFT
+  OPEN
+  IN_REVIEW
+  CLOSED
+  ARCHIVED
+}
+
+enum SolutionStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  ACCEPTED
+  REJECTED
+}
+
+enum VoteType {
+  UPVOTE
+  DOWNVOTE
+}
+
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  username       String    @unique
+  passwordHash   String
+  role           Role      @default(USER)
+  displayName    String?
+  bio            String?
+  avatarUrl      String?
+  emailVerified  Boolean   @default(false)
+  reputationScore Int      @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  problems       Problem[]
+  solutions      Solution[]
+  comments       Comment[]
+  votes          Vote[]
+  refreshTokens  RefreshToken[]
+  auditLogs      AuditLog[]
+  reputationLogs ReputationLog[]
+
+  @@index([email])
+  @@index([username])
+  @@index([role])
+  @@index([createdAt])
+  @@index([deletedAt])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Problem {
+  id          String        @id @default(uuid())
+  title       String
+  slug        String        @unique
+  description String
+  tags        String[]
+  status      ProblemStatus @default(DRAFT)
+  authorId    String
+  viewCount   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  author    User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  solutions Solution[]
+  comments  Comment[]
+  votes     Vote[]
+
+  @@index([authorId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([slug])
+  @@index([tags])
+  @@index([deletedAt])
+}
+
+model Solution {
+  id          String         @id @default(uuid())
+  problemId   String
+  authorId    String
+  title       String
+  body        String
+  version     Int            @default(1)
+  status      SolutionStatus @default(DRAFT)
+  parentId    String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  problem  Problem    @relation(fields: [problemId], references: [id], onDelete: Restrict)
+  author   User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  parent   Solution?  @relation("SolutionVersions", fields: [parentId], references: [id])
+  versions Solution[] @relation("SolutionVersions")
+  comments Comment[]
+  votes    Vote[]
+  editHistory SolutionEdit[]
+
+  @@index([problemId])
+  @@index([authorId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([parentId])
+  @@index([deletedAt])
+}
+
+model SolutionEdit {
+  id         String   @id @default(uuid())
+  solutionId String
+  editorId   String
+  prevTitle  String
+  prevBody   String
+  createdAt  DateTime @default(now())
+
+  solution Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+
+  @@index([solutionId])
+  @@index([createdAt])
+}
+
+model Comment {
+  id         String    @id @default(uuid())
+  body       String
+  authorId   String
+  problemId  String?
+  solutionId String?
+  parentId   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  author   User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  problem  Problem?  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  parent   Comment?  @relation("CommentThread", fields: [parentId], references: [id])
+  replies  Comment[] @relation("CommentThread")
+  votes    Vote[]
+
+  @@index([authorId])
+  @@index([problemId])
+  @@index([solutionId])
+  @@index([parentId])
+  @@index([createdAt])
+  @@index([deletedAt])
+}
+
+model Vote {
+  id         String   @id @default(uuid())
+  userId     String
+  type       VoteType
+  problemId  String?
+  solutionId String?
+  commentId  String?
+  createdAt  DateTime @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem  Problem?  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  solution Solution? @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  comment  Comment?  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@unique([userId, solutionId])
+  @@unique([userId, commentId])
+  @@index([userId])
+  @@index([problemId])
+  @@index([solutionId])
+  @@index([commentId])
+  @@index([createdAt])
+}
+
+model ReputationLog {
+  id        String   @id @default(uuid())
+  userId    String
+  delta     Int
+  reason    String
+  refId     String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String
+  meta      Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity])
+  @@index([entityId])
+  @@index([createdAt])
+}
